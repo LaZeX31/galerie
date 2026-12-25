@@ -19,6 +19,7 @@ h1{font-size:28px}small{color:var(--mu);display:block;font-size:13px}
 .ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:21px;flex:none;background:linear-gradient(135deg,#8b5cf6,#ec4899)}
 #chips{display:flex;gap:8px;overflow-x:auto;padding:14px 16px 8px}
 .chip{background:var(--card);padding:8px 14px;border-radius:20px;white-space:nowrap}
+#bar{display:flex;align-items:flex-start}#bar #chips{flex:1;min-width:0;padding-right:8px}#reg{flex:none;height:40px;margin:14px 16px 0 0}
 .chip.on{background:var(--tx);color:var(--bg);font-weight:600}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--taille,105px),1fr));gap:3px;padding:6px 3px 110px}
 .t.sel{outline:4px solid var(--go);outline-offset:-4px}
@@ -48,7 +49,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #sheet.full>button{flex:none}
 .icons{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.icons .chip{font-size:22px}
 .big.create{background:linear-gradient(135deg,#8b5cf6,#ec4899);color:#fff;margin-bottom:10px}
-.locked :is(#chips,#grid,#add,#veil){visibility:hidden}
+.locked :is(#bar,#grid,#add,#veil){visibility:hidden}
 #lock{position:fixed;inset:0;z-index:8;background:var(--bg);display:none;overflow:auto;padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px))}
 .locked #lock{display:flex}
 #box{margin:auto;text-align:center;width:100%;max-width:280px}
@@ -63,7 +64,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 </head>
 <body class="locked">
 <div id="lock"><div id="box"><h2 id="ltitle"></h2><small id="linfo" role="status"></small><div id="dots"><i></i><i></i><i></i><i></i></div><div id="pad"></div><button id="cancel" class="chip" hidden>Annuler</button></div></div>
-<nav id="chips"></nav>
+<div id="bar"><nav id="chips"></nav><button id="reg" class="chip">⚙️ Paramètres</button></div>
 <main id="grid"></main>
 <div id="add"><button class="big">＋ Importer photos et vidéos</button></div>
 <input type="file" id="file" accept="image/*,video/*" multiple hidden>
@@ -97,7 +98,6 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 
 function render(){
  const ch=$('#chips');ch.textContent='';
- const reg=el('button','chip','⚙️ Paramètres');reg.onclick=settings;ch.append(reg);
  [['all','Sans catégorie'],...cats.map(c=>['c:'+c,c])].forEach(([k,n])=>{
   const b=el('button','chip'+(k===view?' on':''),n);b.onclick=()=>{view=k;render()};ch.append(b)});
  const lk=el('button','chip','🔒 Verrouiller');lk.onclick=lock;ch.append(lk);
@@ -119,6 +119,14 @@ function closeSheet(){$('#veil').style.display='none';$('#sheet').textContent=''
 function row(s,icon,title,desc,fn){const b=el('button','row'),d=el('div');d.append(el('b','',title),el('small','',desc));b.append(el('span','ic',icon),d,el('span','','›'));b.onclick=fn;s.append(b)}
 function back(s,fn){const b=el('button','big','Retour');b.onclick=fn||closeSheet;s.append(b)}
 
+// iPhone/iPad : la feuille de partage propose « Enregistrer la vidéo ». Ailleurs : téléchargement classique.
+const APPLE=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function save(list){
+ const files=list.map(i=>new File([i.blob],i.name||(i.video?'video.mp4':'photo.jpg'),{type:i.blob.type||(i.video?'video/mp4':'image/jpeg')}));
+ if(APPLE&&navigator.canShare?.({files})){picking=true;navigator.share({files}).catch(e=>{if(e.name!=='AbortError')say('Enregistrement impossible.')}).finally(()=>picking=false);return}
+ files.forEach(f=>{const a=el('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)});
+ say('Téléchargement lancé')}
+
 function openItem(i,side){
  const s=sheet(),m=el(i.video?'video':'img');s.className='full';vurl=URL.createObjectURL(i.blob);m.src=vurl;if(i.video){m.playsInline=true;m.loop=pref.boucle;m.disablePictureInPicture=true;m.disableRemotePlayback=true;if(i.thumb)m.poster=urlOf(i.thumb);m.onclick=()=>{if(m.muted){m.muted=false;m.play()}else m.paused?m.play():m.pause()}}s.append(m);
  if(i.video){m.autoplay=true;m.play().catch(()=>{m.muted=true;m.play().catch(()=>{})})}
@@ -130,6 +138,7 @@ function openItem(i,side){
  m.ontouchend=m.ontouchcancel=()=>{if(busy)return;const s=d<0?1:-1,n=near(s),from=m.style.transform||'none';m.style.transform='';
   if(Math.abs(d)>60&&n){busy=true;m.animate([{transform:from},{transform:'translateX('+(-s*110)+'%)'}],{duration:180,easing:'ease-in',fill:'forwards'}).onfinish=()=>{if(m.isConnected)openItem(n,s)}}
   else if(d)m.animate([{transform:from},{transform:'none'}],{duration:180,easing:'ease-out'});d=0};
+ const dl=el('button','chip','⬇️ Télécharger');dl.onclick=()=>save([i]);s.append(dl);
  const o=el('button','chip','⋯ Ranger ou supprimer');o.onclick=()=>options(i);s.append(o);back(s)}
 function options(i){
  const s=sheet('⚙️ Options');
@@ -142,6 +151,7 @@ function confirmDel(t,yes,no){const s=sheet('🗑️ '+t);row(s,'🗑️','Oui, 
 function selection(){
  const s=sheet('✅ '+sel.size+' sélectionné(s)'),chosen=()=>items.filter(i=>sel.has(i.id)),done=()=>{sel.clear();closeSheet();render()};
  row(s,'📁','Ranger','Choisir une catégorie',()=>pick('',async c=>{for(const i of chosen()){i.cat=c;await put(i)}done()},selection));
+ row(s,'⬇️','Télécharger','Enregistrer sur le téléphone',()=>save(chosen()));
  row(s,'🗑️','Supprimer d’ici','Ta galerie n’est pas touchée',()=>confirmDel('Supprimer '+sel.size+' élément(s) ?',async()=>{for(const i of chosen()){await tx('readwrite',o=>o.delete(i.id));items=items.filter(x=>x!==i)}done()},selection));
  row(s,'✖️','Annuler la sélection','Rien n’est modifié',done);
  back(s)}
@@ -190,6 +200,7 @@ function manage(){
  cats.forEach(c=>{const [e,n]=split(c);row(s,e,n,count(c)+' · toucher pour supprimer',()=>confirmDel('Supprimer « '+n+' » ? Les photos restent.',async()=>{for(const i of items.filter(i=>i.cat===c)){i.cat='';await tx('readwrite',o=>o.put(i))}cats=cats.filter(x=>x!==c);saveCats();view='all';render();manage()},manage))});
  back(s)}
 
+$('#reg').onclick=settings;
 $('#veil').onclick=e=>{if(e.target.id==='veil')closeSheet()};
 $('#add button').onclick=()=>sel.size?selection():db?(picking=true,$('#file').click()):say('Le stockage n’est pas disponible.');
 $('#file').onchange=async e=>{
