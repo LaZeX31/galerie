@@ -20,7 +20,7 @@ h1{font-size:28px}small{color:var(--mu);display:block;font-size:13px}
 #chips{display:flex;gap:8px;overflow-x:auto;padding:14px 16px 8px}
 .chip{background:var(--card);padding:8px 14px;border-radius:20px;white-space:nowrap}
 .chip.on{background:var(--tx);color:var(--bg);font-weight:600}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:3px;padding:6px 3px 110px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--taille,105px),1fr));gap:3px;padding:6px 3px 110px}
 .t.sel{outline:4px solid var(--go);outline-offset:-4px}
 .t{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;aspect-ratio:1;position:relative;background:var(--card);overflow:hidden;border-radius:6px}
 .t img,.t video{width:100%;height:100%;object-fit:cover;pointer-events:none}
@@ -58,10 +58,11 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #pad{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 #pad button{aspect-ratio:1;border-radius:50%;background:var(--card);font-size:26px}
 #pad button:active{background:#343768}
+#cancel{margin-top:20px}#cancel[hidden]{display:none}
 </style>
 </head>
 <body class="locked">
-<div id="lock"><div id="box"><h2 id="ltitle"></h2><small id="linfo" role="status"></small><div id="dots"><i></i><i></i><i></i><i></i></div><div id="pad"></div></div></div>
+<div id="lock"><div id="box"><h2 id="ltitle"></h2><small id="linfo" role="status"></small><div id="dots"><i></i><i></i><i></i><i></i></div><div id="pad"></div><button id="cancel" class="chip" hidden>Annuler</button></div></div>
 <nav id="chips"></nav>
 <main id="grid"></main>
 <div id="add"><button class="big">＋ Importer photos et vidéos</button></div>
@@ -96,11 +97,12 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 
 function render(){
  const ch=$('#chips');ch.textContent='';
+ const reg=el('button','chip','⚙️ Paramètres');reg.onclick=settings;ch.append(reg);
  [['all','Sans catégorie'],...cats.map(c=>['c:'+c,c])].forEach(([k,n])=>{
   const b=el('button','chip'+(k===view?' on':''),n);b.onclick=()=>{view=k;render()};ch.append(b)});
  const lk=el('button','chip','🔒 Verrouiller');lk.onclick=lock;ch.append(lk);
  const plus=el('button','chip','＋ Catégorie');plus.setAttribute('aria-label','Gérer les catégories');plus.onclick=manage;ch.append(plus);
- const list=items.filter(i=>view==='all'?!cats.includes(i.cat):view==='c:'+i.cat).sort((a,b)=>b.date-a.date);
+ const list=items.filter(i=>view==='all'?!cats.includes(i.cat):view==='c:'+i.cat).sort((a,b)=>pref.tri==='ancien'?a.date-b.date:b.date-a.date);
  shown=list;label();const g=$('#grid');g.textContent='';
  if(!list.length){const e=el('div','',view==='all'&&items.length?'Tout est rangé dans tes catégories.':'Rien ici pour l’instant. Touche « Importer » pour ajouter tes souvenirs.');e.id='empty';g.append(e)}
  list.forEach(i=>{
@@ -118,7 +120,7 @@ function row(s,icon,title,desc,fn){const b=el('button','row'),d=el('div');d.appe
 function back(s,fn){const b=el('button','big','Retour');b.onclick=fn||closeSheet;s.append(b)}
 
 function openItem(i,side){
- const s=sheet(),m=el(i.video?'video':'img');s.className='full';vurl=URL.createObjectURL(i.blob);m.src=vurl;if(i.video){m.playsInline=true;m.loop=true;m.disablePictureInPicture=true;m.disableRemotePlayback=true;if(i.thumb)m.poster=urlOf(i.thumb);m.onclick=()=>{if(m.muted){m.muted=false;m.play()}else m.paused?m.play():m.pause()}}s.append(m);
+ const s=sheet(),m=el(i.video?'video':'img');s.className='full';vurl=URL.createObjectURL(i.blob);m.src=vurl;if(i.video){m.playsInline=true;m.loop=pref.boucle;m.disablePictureInPicture=true;m.disableRemotePlayback=true;if(i.thumb)m.poster=urlOf(i.thumb);m.onclick=()=>{if(m.muted){m.muted=false;m.play()}else m.paused?m.play():m.pause()}}s.append(m);
  if(i.video){m.autoplay=true;m.play().catch(()=>{m.muted=true;m.play().catch(()=>{})})}
  const near=s=>{const k=shown.indexOf(i);return k<0?undefined:shown[k+s]};
  let x0,d=0,busy=false;m.draggable=false;m.style.touchAction='none';
@@ -142,6 +144,29 @@ function selection(){
  row(s,'📁','Ranger','Choisir une catégorie',()=>pick('',async c=>{for(const i of chosen()){i.cat=c;await put(i)}done()},selection));
  row(s,'🗑️','Supprimer d’ici','Ta galerie n’est pas touchée',()=>confirmDel('Supprimer '+sel.size+' élément(s) ?',async()=>{for(const i of chosen()){await tx('readwrite',o=>o.delete(i.id));items=items.filter(x=>x!==i)}done()},selection));
  row(s,'✖️','Annuler la sélection','Rien n’est modifié',done);
+ back(s)}
+
+// Réglages gardés sur l'appareil.
+const pref={verrou:'direct',taille:'moyenne',tri:'recent',boucle:true};
+try{Object.assign(pref,JSON.parse(localStorage.getItem('reglages'))||{})}catch(e){}
+const TAILLES={petite:'80px',moyenne:'105px',grande:'160px'};
+const applySize=()=>$('#grid').style.setProperty('--taille',TAILLES[pref.taille]||'105px');
+applySize();
+function setPref(k,v){pref[k]=v;try{localStorage.setItem('reglages',JSON.stringify(pref))}catch(e){}applySize();render();settings()}
+function changeCode(){
+ lock();if(!saved)return;
+ changing='old';$('#cancel').hidden=false;screenText('Code actuel','Entre ton code pour le changer.')}
+function settings(){
+ const s=sheet('⚙️ Paramètres');
+ const choice=(icon,title,key,opts)=>{const keys=Object.keys(opts),cur=keys.find(k=>String(pref[key])===k)||keys[0];
+  row(s,icon,title,opts[cur],()=>{const n=keys[(keys.indexOf(cur)+1)%keys.length];setPref(key,key==='boucle'?n==='true':n)})};
+ row(s,'🔑','Changer le code','Ton code actuel sera demandé',changeCode);
+ choice('⏱️','Verrouillage automatique','verrou',{direct:'Dès que tu quittes l’appli',minute:'Après 1 minute d’absence',ouverture:'Seulement à la réouverture'});
+ choice('🔲','Taille des vignettes','taille',{petite:'Petite',moyenne:'Moyenne',grande:'Grande'});
+ choice('↕️','Ordre d’affichage','tri',{recent:'Plus récents en premier',ancien:'Plus anciens en premier'});
+ choice('🔁','Vidéos en boucle','boucle',{true:'Activé',false:'Désactivé'});
+ const info=el('small','',items.length+' élément(s) dans l’appli');s.append(info);
+ navigator.storage?.estimate?.().then(e=>info.textContent+=' · '+(e.usage/1048576).toFixed(1)+' Mo utilisés');
  back(s)}
 
 const ICONS=['📁','🏖️','👨‍👩‍👧','🎉','🐾','🎮','🚗','🍔','🎵','⚽'];
@@ -175,7 +200,7 @@ $('#file').onchange=async e=>{
  e.target.value='';render();if(n===files.length)say(n+' élément(s) importé(s)')};
 
 // Code d'ouverture à 4 chiffres : seule une empreinte salée est gardée sur l'appareil.
-let saved=null,entry='',first='',tries=0,waitUntil=0,checking=false,picking=false;
+let saved=null,entry='',first='',tries=0,waitUntil=0,checking=false,picking=false,changing='',hiddenAt=0;
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return false}}};
 const hex=a=>[...new Uint8Array(a)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function hash(code,salt){
@@ -185,16 +210,21 @@ const isLocked=()=>document.body.classList.contains('locked');
 function dots(){[...$('#dots').children].forEach((d,n)=>d.classList.toggle('on',n<entry.length))}
 function screenText(title,info){$('#ltitle').textContent=title;$('#linfo').textContent=info;entry='';dots()}
 function lock(){
- closeSheet();document.body.classList.add('locked');saved=store.get('code');first='';
+ changing='';$('#cancel').hidden=true;closeSheet();document.body.classList.add('locked');saved=store.get('code');first='';
  saved?screenText('Entre ton code',''):screenText('Choisis un code','4 chiffres. Retiens-le bien : il ne peut pas être récupéré.')}
-function unlock(){document.body.classList.remove('locked');entry='';dots()}
+function unlock(){changing='';$('#cancel').hidden=true;document.body.classList.remove('locked');entry='';dots()}
 async function submit(){
+ if(changing==='old'){
+  const [sel0,h0]=saved.split(':');
+  if(await hash(entry,sel0)===h0){tries=0;changing='new';saved=null;first='';return screenText('Nouveau code','Choisis 4 chiffres.')}
+  if(++tries>=5){tries=0;waitUntil=Date.now()+30000;return screenText('Code actuel','Trop d’essais. Attends 30 secondes.')}
+  return screenText('Code actuel','Code incorrect.')}
  if(!saved){
   if(!first){first=entry;return screenText('Confirme ton code','Tape-le une deuxième fois.')}
-  if(entry!==first){first='';return screenText('Choisis un code','Les deux codes sont différents. Recommence.')}
+  if(entry!==first){first='';return screenText(changing?'Nouveau code':'Choisis un code','Les deux codes sont différents. Recommence.')}
   const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
   if(!store.set('code',salt+':'+await hash(entry,salt))){unlock();return say('Impossible d’enregistrer le code sur cet appareil.')}
-  unlock();return say('Code enregistré')}
+  const changed=changing;unlock();return say(changed?'Code modifié':'Code enregistré')}
  const [salt,h]=saved.split(':');
  if(await hash(entry,salt)===h){tries=0;return unlock()}
  if(++tries>=5){tries=0;waitUntil=Date.now()+30000;return screenText('Entre ton code','Trop d’essais. Attends 30 secondes.')}
@@ -210,7 +240,13 @@ async function press(k){
  const b=el('button','',k);if(k==='⌫')b.setAttribute('aria-label','Effacer');b.onclick=()=>press(k);$('#pad').append(b)});
 document.addEventListener('keydown',e=>{if(/^\d$/.test(e.key))press(e.key);else if(e.key==='Backspace')press('⌫')});
 // Reverrouille quand on quitte l'appli, sauf pendant le choix des fichiers à importer.
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&!picking&&!isLocked())lock()});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){
+  if(changing)return lock();
+  if(picking||isLocked())return;
+  hiddenAt=Date.now();if(pref.verrou==='direct')lock()}
+ else{if(pref.verrou==='minute'&&hiddenAt&&Date.now()-hiddenAt>60000&&!isLocked())lock();hiddenAt=0}});
+$('#cancel').onclick=unlock;
 $('#file').addEventListener('change',()=>picking=false);
 $('#file').addEventListener('cancel',()=>picking=false);
 document.addEventListener('pointerdown',()=>picking=false,true);
