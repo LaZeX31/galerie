@@ -115,7 +115,8 @@ function render(){
 }
 function sheet(title){
  closeSheet();const s=$('#sheet');s.append(el('div','grip'));if(title)s.append(el('h2','',title));$('#veil').style.display='flex';return s}
-function closeSheet(){$('#veil').style.display='none';$('#sheet').textContent='';$('#sheet').className='';if(vurl){URL.revokeObjectURL(vurl);vurl=null}}
+let autoT=null;
+function closeSheet(){clearTimeout(autoT);$('#veil').style.display='none';$('#sheet').textContent='';$('#sheet').className='';if(vurl){URL.revokeObjectURL(vurl);vurl=null}}
 function row(s,icon,title,desc,fn){const b=el('button','row'),d=el('div');d.append(el('b','',title),el('small','',desc));b.append(el('span','ic',icon),d,el('span','','›'));b.onclick=fn;s.append(b)}
 function back(s,fn){const b=el('button','big','Retour');b.onclick=fn||closeSheet;s.append(b)}
 
@@ -133,11 +134,20 @@ function openItem(i,side){
  const near=s=>{const k=shown.indexOf(i);return k<0?undefined:shown[k+s]};
  let x0,d=0,busy=false;m.draggable=false;m.style.touchAction='none';
  if(side)m.animate([{transform:'translateX('+side*100+'%)'},{transform:'none'}],{duration:260,easing:'cubic-bezier(.2,.8,.2,1)'});
- m.ontouchstart=e=>{x0=e.touches[0].clientX;d=0};
+ m.ontouchstart=e=>{clearTimeout(autoT);x0=e.touches[0].clientX;d=0};
  m.ontouchmove=e=>{if(busy)return;d=e.touches[0].clientX-x0;const n=near(d<0?1:-1);m.style.transform='translateX('+(n?d:d/4)+'px)'};
  m.ontouchend=m.ontouchcancel=()=>{if(busy)return;const s=d<0?1:-1,n=near(s),from=m.style.transform||'none';m.style.transform='';
   if(Math.abs(d)>60&&n){busy=true;m.animate([{transform:from},{transform:'translateX('+(-s*110)+'%)'}],{duration:180,easing:'ease-in',fill:'forwards'}).onfinish=()=>{if(m.isConnected)openItem(n,s)}}
-  else if(d)m.animate([{transform:from},{transform:'none'}],{duration:180,easing:'ease-out'});d=0};
+  else{if(d)m.animate([{transform:from},{transform:'none'}],{duration:180,easing:'ease-out'});arm()}d=0};
+ // défilement automatique : élément suivant (retour au premier après le dernier)
+ const advance=()=>{if(!pref.auto||!m.isConnected)return;
+  if(document.hidden||document.body.classList.contains('locked')){autoT=setTimeout(advance,1000);return}
+  const k=shown.indexOf(i);if(k<0||shown.length<2){if(i.video){m.currentTime=0;m.play().catch(()=>{})}return}
+  openItem(shown[(k+1)%shown.length],1)};
+ const arm=()=>{clearTimeout(autoT);if(i.video){m.loop=pref.boucle&&!pref.auto;m.onended=advance;if(pref.auto&&m.ended)advance()}else if(pref.auto)autoT=setTimeout(advance,3000)};
+ arm();
+ const au=el('button','chip'),label=()=>au.textContent='⏩ Défilement auto : '+(pref.auto?'activé':'désactivé');label();
+ au.onclick=()=>{pref.auto=!pref.auto;try{localStorage.setItem('reglages',JSON.stringify(pref))}catch(e){}label();arm()};s.append(au);
  const dl=el('button','chip','⬇️ Télécharger');dl.onclick=()=>save([i]);s.append(dl);
  const o=el('button','chip','⋯ Ranger ou supprimer');o.onclick=()=>options(i);s.append(o);back(s)}
 function options(i){
@@ -157,7 +167,7 @@ function selection(){
  back(s)}
 
 // Réglages gardés sur l'appareil.
-const pref={verrou:'direct',taille:'moyenne',tri:'recent',boucle:true};
+const pref={verrou:'direct',taille:'moyenne',tri:'recent',boucle:true,auto:false};
 try{Object.assign(pref,JSON.parse(localStorage.getItem('reglages'))||{})}catch(e){}
 const TAILLES={petite:'80px',moyenne:'105px',grande:'160px'};
 const applySize=()=>$('#grid').style.setProperty('--taille',TAILLES[pref.taille]||'105px');
@@ -169,12 +179,13 @@ function changeCode(){
 function settings(){
  const s=sheet('⚙️ Paramètres');
  const choice=(icon,title,key,opts)=>{const keys=Object.keys(opts),cur=keys.find(k=>String(pref[key])===k)||keys[0];
-  row(s,icon,title,opts[cur],()=>{const n=keys[(keys.indexOf(cur)+1)%keys.length];setPref(key,key==='boucle'?n==='true':n)})};
+  row(s,icon,title,opts[cur],()=>{const n=keys[(keys.indexOf(cur)+1)%keys.length];setPref(key,key==='boucle'||key==='auto'?n==='true':n)})};
  row(s,'🔑','Changer le code','Ton code actuel sera demandé',changeCode);
  choice('⏱️','Verrouillage automatique','verrou',{direct:'Dès que tu quittes l’appli',minute:'Après 1 minute d’absence',ouverture:'Seulement à la réouverture'});
  choice('🔲','Taille des vignettes','taille',{petite:'Petite',moyenne:'Moyenne',grande:'Grande'});
  choice('↕️','Ordre d’affichage','tri',{recent:'Plus récents en premier',ancien:'Plus anciens en premier'});
  choice('🔁','Vidéos en boucle','boucle',{true:'Activé',false:'Désactivé'});
+ choice('⏩','Défilement automatique','auto',{false:'Désactivé',true:'Fin de la vidéo, ou 3 s par photo'});
  const info=el('small','',items.length+' élément(s) dans l’appli');s.append(info);
  navigator.storage?.estimate?.().then(e=>info.textContent+=' · '+(e.usage/1048576).toFixed(1)+' Mo utilisés');
  back(s)}
@@ -205,10 +216,10 @@ $('#veil').onclick=e=>{if(e.target.id==='veil')closeSheet()};
 $('#add button').onclick=()=>sel.size?selection():db?(picking=true,$('#file').click()):say('Le stockage n’est pas disponible.');
 $('#file').onchange=async e=>{
  const files=[...e.target.files];let n=0;
- for(const f of files){say('Importation '+(n+1)+' / '+files.length);
+ for(const f of files){
   const i={id:Date.now()+'-'+Math.random().toString(36).slice(2),blob:f,name:f.name,video:f.type.startsWith('video'),cat:view.startsWith('c:')?view.slice(2):'',fav:false,date:Date.now()};
   try{await tx('readwrite',o=>o.put(i));items.push(await tx('readonly',o=>o.get(i.id)));n++}catch(x){say('Espace insuffisant pour '+f.name);break}}
- e.target.value='';render();if(n===files.length)say(n+' élément(s) importé(s)')};
+ e.target.value='';render()};
 
 // Code d'ouverture à 4 chiffres : seule une empreinte salée est gardée sur l'appareil.
 let saved=null,entry='',first='',tries=0,waitUntil=0,checking=false,picking=false,changing='',hiddenAt=0;
